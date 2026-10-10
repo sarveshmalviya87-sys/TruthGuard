@@ -5,6 +5,7 @@ function Analyzer() {
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState(null);
+  const [suspiciousWarnings, setSuspiciousWarnings] = useState([]);
   const [error, setError] = useState("");
   const [scanHistory, setScanHistory] = useState(() => {
   const savedHistory = localStorage.getItem("truthguardHistory");
@@ -44,6 +45,7 @@ function Analyzer() {
       }
 
       setResult(data);
+      setSuspiciousWarnings(data.suspicious_warnings || []);
 setMessage("Analysis completed successfully.");
 
 const newScan = {
@@ -250,6 +252,117 @@ setScanHistory((previousHistory) => {
                   {result.message}
                 </strong>
               </div>
+              {/* EXPLANATION */}
+<div
+  className={`tg-result-explanation ${
+    result.prediction === "Fake"
+      ? "tg-explanation-fake"
+      : "tg-explanation-true"
+  }`}
+>
+  <div className="tg-explanation-heading">
+    <div>
+      <span className="tg-explanation-label">
+        EXPLAINABLE AI
+      </span>
+
+      <h4>Why this result?</h4>
+    </div>
+    {/* SUSPICIOUS LANGUAGE WARNINGS */}
+{suspiciousWarnings.length > 0 && (
+  <div className="tg-suspicious-section">
+
+    <div className="tg-suspicious-heading">
+      <div>
+        <span className="tg-suspicious-label">
+          WARNING SIGNALS
+        </span>
+
+        <h4>Suspicious language detected</h4>
+      </div>
+
+      <span className="tg-suspicious-icon">
+        !
+      </span>
+    </div>
+
+    <p className="tg-suspicious-intro">
+      This content contains language patterns that may require
+      additional verification. These signals do not by themselves
+      mean that the news is fake.
+    </p>
+
+    <div className="tg-warning-list">
+      {suspiciousWarnings.map((warning, index) => (
+        <div
+          className="tg-warning-item"
+          key={`${warning.matched_text}-${index}`}
+        >
+          <span className="tg-warning-dot">
+            !
+          </span>
+
+          <div className="tg-warning-content">
+            <strong>
+              {warning.type}
+            </strong>
+
+            <span>
+              "{warning.matched_text}"
+            </span>
+
+            <p>
+              {warning.message}
+            </p>
+          </div>
+        </div>
+      ))}
+    </div>
+
+  </div>
+)}
+
+    <span className="tg-explanation-icon">
+      ✦
+    </span>
+  </div>
+
+  <div className="tg-explanation-text">
+  {result.explanation || (
+    <>
+      The model classified this content as{" "}
+      <strong>{result.prediction}</strong> with{" "}
+      <strong>{result.confidence}%</strong> confidence.
+      The prediction is based on language patterns learned from
+      the training dataset and should be verified using reliable
+      sources.
+    </>
+  )}
+</div>
+
+  {result.influential_features &&
+    result.influential_features.length > 0 && (
+      <div className="tg-explanation-terms">
+        <span className="tg-terms-label">
+          Key model terms
+        </span>
+
+        <div className="tg-term-list">
+          {result.influential_features
+            .slice(0, 3)
+            .map((item, index) => (
+              <span
+                className="tg-term-chip"
+                key={`${item.word}-${index}`}
+                title={`Model influence: ${item.influence}`}
+              >
+                {item.word}
+              </span>
+            ))}
+        </div>
+      </div>
+    )}
+</div>
               {/* VERIFICATION STATUS */}
 <div className="tg-result-row">
   <span>Verification status</span>

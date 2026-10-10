@@ -22,6 +22,90 @@ def home():
     })
 
 
+# =========================================================
+# SUSPICIOUS LANGUAGE DETECTION
+# =========================================================
+
+def detect_suspicious_language(text):
+    """
+    Detect potentially suspicious language patterns.
+
+    This does NOT decide whether the news is fake.
+    It only identifies warning signals.
+    """
+
+    text_lower = text.lower()
+
+    suspicious_patterns = [
+        {
+            "pattern": "breaking",
+            "type": "Urgency",
+            "message": "Urgent or breaking-news language detected."
+        },
+        {
+            "pattern": "shocking",
+            "type": "Sensational language",
+            "message": "Sensational wording detected."
+        },
+        {
+            "pattern": "100% guaranteed",
+            "type": "Guarantee",
+            "message": "Absolute guarantee detected."
+        },
+        {
+            "pattern": "share immediately",
+            "type": "Sharing pressure",
+            "message": "Pressure to share the information immediately detected."
+        },
+        {
+            "pattern": "share this",
+            "type": "Sharing pressure",
+            "message": "A request to share the information was detected."
+        },
+        {
+            "pattern": "no application required",
+            "type": "Unverified claim",
+            "message": "A strong claim requiring verification was detected."
+        },
+        {
+            "pattern": "secret",
+            "type": "Suspicious wording",
+            "message": "Secret or hidden-information wording detected."
+        },
+        {
+            "pattern": "miracle cure",
+            "type": "Health claim",
+            "message": "Potentially exaggerated health-claim language detected."
+        },
+        {
+            "pattern": "act now",
+            "type": "Urgency",
+            "message": "Urgent action language detected."
+        },
+        {
+            "pattern": "limited time",
+            "type": "Urgency",
+            "message": "Limited-time pressure language detected."
+        }
+    ]
+
+    warnings = []
+
+    for item in suspicious_patterns:
+        if item["pattern"] in text_lower:
+            warnings.append({
+                "type": item["type"],
+                "matched_text": item["pattern"],
+                "message": item["message"]
+            })
+
+    return warnings
+
+
+# =========================================================
+# INFLUENTIAL FEATURES
+# =========================================================
+
 def get_influential_features(text, prediction):
     """
     Find words from the submitted text that have the
@@ -74,6 +158,10 @@ def get_influential_features(text, prediction):
     ]
 
 
+# =========================================================
+# PREDICTION API
+# =========================================================
+
 @app.route("/predict", methods=["POST"])
 def predict():
 
@@ -115,21 +203,83 @@ def predict():
     else:
         verification_status = "Needs verification"
 
+    # Confidence description
+    if confidence >= 80:
+        confidence_text = "high confidence"
+    elif confidence >= 60:
+        confidence_text = "moderate confidence"
+    else:
+        confidence_text = "low confidence"
+
     # Get influential features
     influential_features = get_influential_features(
         news_text,
         prediction
     )
 
+    # Detect suspicious language patterns
+    suspicious_warnings = detect_suspicious_language(
+        news_text
+    )
+
+    # Prepare influential terms for explanation
+    if influential_features:
+
+        influential_words = [
+            item["word"]
+            for item in influential_features[:3]
+        ]
+
+        terms_text = ", ".join(
+            f'"{word}"'
+            for word in influential_words
+        )
+
+    else:
+        terms_text = "no significant terms"
+
+    # Generate dynamic explanation
+    if prediction == 0:
+
+        explanation = (
+            f"The model classified this content as Fake with "
+            f"{round(confidence, 2)}% {confidence_text}. "
+            f"The terms {terms_text} had notable influence on "
+            "the model's prediction. The prediction is based on "
+            "language patterns learned from the training dataset. "
+            "Verify the claim using reliable sources before "
+            "considering the information factual."
+        )
+
+    else:
+
+        explanation = (
+            f"The model classified this content as TRUE with "
+            f"{round(confidence, 2)}% {confidence_text}. "
+            f"The terms {terms_text} had notable influence on "
+            "the model's prediction. The prediction is based on "
+            "language patterns learned from the training dataset. "
+            "This does not guarantee that the claim is factually "
+            "correct, so important claims should still be verified "
+            "using reliable sources."
+        )
+
+    # Final response
     return jsonify({
         "status": "success",
         "prediction": label,
         "confidence": round(confidence, 2),
         "message": message,
         "verification_status": verification_status,
-        "influential_features": influential_features
+        "explanation": explanation,
+        "influential_features": influential_features,
+        "suspicious_warnings": suspicious_warnings
     })
 
+
+# =========================================================
+# START FLASK SERVER
+# =========================================================
 
 if __name__ == "__main__":
     app.run(

@@ -1,5 +1,7 @@
+
 const express = require("express");
 const cors = require("cors");
+const multer = require("multer");
 require("dotenv").config();
 
 const app = express();
@@ -9,6 +11,29 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
+// Image upload configuration
+const storage = multer.memoryStorage();
+
+const upload = multer({
+  storage,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10 MB
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (allowedTypes.includes(file.mimetype)) {
+      cb(null, true);
+    } else {
+      cb(new Error("Only JPG, PNG and WEBP images are allowed."));
+    }
+  },
+});
+
 // Home route
 app.get("/", (req, res) => {
   res.json({
@@ -16,8 +41,7 @@ app.get("/", (req, res) => {
   });
 });
 
-// News analysis API
-
+// TEXT ANALYSIS API (Existing route - preserved)
 app.post("/api/analyze", async (req, res) => {
   const { newsText } = req.body || {};
 
@@ -29,7 +53,6 @@ app.post("/api/analyze", async (req, res) => {
   }
 
   try {
-    // Forward the article to the Python ML service
     const mlResponse = await fetch("http://127.0.0.1:8000/predict", {
       method: "POST",
       headers: {
@@ -40,19 +63,84 @@ app.post("/api/analyze", async (req, res) => {
 
     const result = await mlResponse.json();
 
-    // Forward the ML service response to the frontend
     return res.status(mlResponse.status).json(result);
   } catch (error) {
-    console.error("ML service connection error:", error.message);
+    console.error("Text ML service connection error:", error.message);
 
     return res.status(503).json({
       success: false,
-      message: "Could not connect to the Python ML service. Make sure Flask is running.",
+      message: "Could not connect to the Python text ML service.",
     });
   }
 });
 
+// IMAGE ANALYSIS API (New route)
+app.post("/api/analyze-image", upload.single("image"), async (req, res) => {
+  if (!req.file) {
+    return res.status(400).json({
+      success: false,
+      message: "Please upload an image.",
+    });
+  }
+
+  try {
+    const formData = new FormData();
+
+    const imageBlob = new Blob([req.file.buffer], {
+      type: req.file.mimetype,
+    });
+
+    formData.append("image", imageBlob, req.file.originalname);
+
+    const mlResponse = await fetch(
+      "http://127.0.0.1:8001/analyze-image",
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
+
+    const result = await mlResponse.json();
+
+    return res.status(mlResponse.status).json(result);
+
+  } catch (error) {
+    console.error("Image ML service connection error:", error.message);
+
+    return res.status(503).json({
+      success: false,
+      message: "Could not connect to the Python image analysis service.",
+    });
+  }
+});
+
+// Upload error handling
+app.use((error, req, res, next) => {
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      return res.status(413).json({
+        success: false,
+        message: "Image must be smaller than 10 MB.",
+      });
+    }
+  }
+
+  if (error.message === "Only JPG, PNG and WEBP images are allowed.") {
+    return res.status(400).json({
+      success: false,
+      message: error.message,
+    });
+  }
+
+  console.error("Backend error:", error.message);
+
+  return res.status(500).json({
+    success: false,
+    message: "Something went wrong on the server.",
+  });
+});
+
 // Start server
 app.listen(PORT, () => {
-  console.log(`TruthGuard server running at http://localhost:${PORT}`);
+  console.log(`TruthGuard backend running at http://localhost:${PORT}`);
 });

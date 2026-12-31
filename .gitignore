@@ -1,26 +1,48 @@
+# Node dependencies
 node_modules/
+
+# Build output
 dist/
 build/
 .vite/
 
-__pycache__/
-.venv/
-venv/
-env/
-
+# Environment variables and secrets
 .env
 .env.*
 !.env.example
 
+# Python environments
+venv/
+image_venv/
+.venv/
+env/
+
+# Python cache and generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Test coverage and logs
+.coverage
+htmlcov/
+*.log
+
+# IDE and OS files
 .vscode/
 .idea/
-
-*.log
-*.pkl
-*.joblib
-
-*.csv
-*.xlsx
-
 .DS_Store
-Thumbs.db 
+Thumbs.db
+
+# Project backups
+frontend/src/*_backup.css
+
+# ML datasets and experiments
+ml-model/IFND_cleaned.csv
+ml-model/dataset_backup/
+ml-model/experiments/
+ml-model/truthguard_candidate.pkl
+
+# Image testing files
+ml-model/sepia_test_image.jpg
+ml-model/test_sepia.py

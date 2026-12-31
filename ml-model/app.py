@@ -1,25 +1,137 @@
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 import joblib
 import os
+import json
+import urllib.request
+import urllib.parse
+import urllib.error
+from dotenv import load_dotenv
+
+# =========================================================
+# CONFIGURATION
+# =========================================================
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+load_dotenv(os.path.join(BASE_DIR, ".env"))
+
+GOOGLE_FACTCHECK_API_KEY = os.getenv("GOOGLE_FACTCHECK_API_KEY")
 
 app = Flask(__name__)
 CORS(app)
 
-# Load the trained TruthGuard pipeline
-MODEL_PATH = os.path.join(
-    os.path.dirname(__file__),
-    "truthguard_model.pkl"
-)
+MODEL_PATH = os.path.join(BASE_DIR, "truthguard_model.pkl")
 
 model = joblib.load(MODEL_PATH)
 
 
-@app.route("/", methods=["GET"])
-def home():
-    return jsonify({
-        "message": "TruthGuard ML service is running!"
+# =========================================================
+# GOOGLE FACT CHECK SEARCH
+# =========================================================
+
+def search_google_factchecks(news_text):
+
+    if not GOOGLE_FACTCHECK_API_KEY:
+        return {
+            "status": "not_configured",
+            "message": "Google Fact Check API key is not configured.",
+            "results": []
+        }
+
+    query = news_text.strip()[:500]
+
+    params = urllib.parse.urlencode({
+        "key": GOOGLE_FACTCHECK_API_KEY,
+        "query": query,
+        "languageCode": "en",
+        "pageSize": 10
     })
+
+    url = (
+        "https://factchecktools.googleapis.com/"
+        "v1alpha1/claims:search?" + params
+    )
+
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={"Accept": "application/json"}
+        )
+
+        with urllib.request.urlopen(req, timeout=15) as response:
+            data = json.loads(response.read().decode("utf-8"))
+
+        claims = data.get("claims", [])
+        results = []
+
+        for claim in claims:
+
+            reviews = []
+
+            for review in claim.get("claimReview", []):
+
+                reviews.append({
+                    "publisher": review.get(
+                        "publisher", {}
+                    ).get("name", "Unknown"),
+
+                    "title": review.get("title", ""),
+
+                    "rating": review.get(
+                        "textualRating", "Not specified"
+                    ),
+
+                    "url": review.get("url", ""),
+
+                    "review_date": review.get(
+                        "reviewDate", ""
+                    )
+                })
+
+            results.append({
+                "claim": claim.get("text", ""),
+                "claimant": claim.get("claimant", ""),
+                "claim_date": claim.get("claimDate", ""),
+                "reviews": reviews
+            })
+
+        return {
+            "status": "success",
+            "message": (
+                "Matching fact-check records found."
+                if results else
+                "No matching published fact-check records found."
+            ),
+            "results": results
+        }
+
+    except urllib.error.HTTPError as error:
+
+        return {
+            "status": "unavailable",
+            "message": (
+                f"Google Fact Check API returned HTTP {error.code}."
+            ),
+            "results": []
+        }
+
+    except urllib.error.URLError:
+
+        return {
+            "status": "unavailable",
+            "message": "Could not connect to Google Fact Check API.",
+            "results": []
+        }
+
+    except Exception:
+
+        return {
+            "status": "unavailable",
+            "message": "Google Fact Check search is temporarily unavailable.",
+            "results": []
+        }
 
 
 # =========================================================
@@ -27,12 +139,6 @@ def home():
 # =========================================================
 
 def detect_suspicious_language(text):
-    """
-    Detect potentially suspicious language patterns.
-
-    This does NOT decide whether the news is fake.
-    It only identifies warning signals.
-    """
 
     text_lower = text.lower()
 
@@ -92,7 +198,9 @@ def detect_suspicious_language(text):
     warnings = []
 
     for item in suspicious_patterns:
+
         if item["pattern"] in text_lower:
+
             warnings.append({
                 "type": item["type"],
                 "matched_text": item["pattern"],
@@ -107,32 +215,24 @@ def detect_suspicious_language(text):
 # =========================================================
 
 def get_influential_features(text, prediction):
-    """
-    Find words from the submitted text that have the
-    strongest model influence toward the predicted class.
-    """
 
     vectorizer = model.named_steps["tfidf"]
     classifier = model.named_steps["classifier"]
 
-    # Convert text into TF-IDF features
     text_vector = vectorizer.transform([text])
 
     feature_names = vectorizer.get_feature_names_out()
-
-    # Logistic Regression coefficients
     coefficients = classifier.coef_[0]
 
-    # Get only features actually present in this article
     present_features = text_vector.nonzero()[1]
 
     feature_scores = []
 
     for index in present_features:
+
         tfidf_value = text_vector[0, index]
         coefficient = coefficients[index]
 
-        # Contribution of this feature to the prediction
         contribution = float(tfidf_value * coefficient)
 
         feature_scores.append({
@@ -140,13 +240,11 @@ def get_influential_features(text, prediction):
             "score": contribution
         })
 
-    # Sort by absolute influence
     feature_scores.sort(
         key=lambda item: abs(item["score"]),
         reverse=True
     )
 
-    # Return top 8 influential features
     top_features = feature_scores[:8]
 
     return [
@@ -159,7 +257,22 @@ def get_influential_features(text, prediction):
 
 
 # =========================================================
-# PREDICTION API
+# HOME ROUTE
+# =========================================================
+
+@app.route("/", methods=["GET"])
+def home():
+
+    return jsonify({
+        "message": "TruthGuard ML service is running!",
+        "google_factcheck_configured": bool(
+            GOOGLE_FACTCHECK_API_KEY
+        )
+    })
+
+
+# =========================================================
+# PREDICTION API + GOOGLE FACT CHECK
 # =========================================================
 
 @app.route("/predict", methods=["POST"])
@@ -169,25 +282,19 @@ def predict():
 
     news_text = data.get("newsText", "")
 
-    # Validate input
     if not isinstance(news_text, str) or not news_text.strip():
+
         return jsonify({
             "error": "Please provide valid news text."
         }), 400
 
-    # Generate prediction
-    prediction = int(
-        model.predict([news_text])[0]
-    )
+    # Existing ML prediction
+    prediction = int(model.predict([news_text])[0])
 
-    # Generate probabilities
     probabilities = model.predict_proba([news_text])[0]
 
-    confidence = float(
-        probabilities[prediction]
-    ) * 100
+    confidence = float(probabilities[prediction]) * 100
 
-    # Prediction label
     if prediction == 1:
         label = "TRUE"
         message = "The model classified this news as TRUE."
@@ -195,34 +302,28 @@ def predict():
         label = "Fake"
         message = "The model classified this news as Fake."
 
-    # Verification status
     if confidence >= 80:
         verification_status = "High model confidence"
+        confidence_text = "high confidence"
+
     elif confidence >= 60:
         verification_status = "Moderate model confidence"
+        confidence_text = "moderate confidence"
+
     else:
         verification_status = "Needs verification"
-
-    # Confidence description
-    if confidence >= 80:
-        confidence_text = "high confidence"
-    elif confidence >= 60:
-        confidence_text = "moderate confidence"
-    else:
         confidence_text = "low confidence"
 
-    # Get influential features
+    # Existing explainability
     influential_features = get_influential_features(
         news_text,
         prediction
     )
 
-    # Detect suspicious language patterns
     suspicious_warnings = detect_suspicious_language(
         news_text
     )
 
-    # Prepare influential terms for explanation
     if influential_features:
 
         influential_words = [
@@ -231,14 +332,12 @@ def predict():
         ]
 
         terms_text = ", ".join(
-            f'"{word}"'
-            for word in influential_words
+            f'"{word}"' for word in influential_words
         )
 
     else:
         terms_text = "no significant terms"
 
-    # Generate dynamic explanation
     if prediction == 0:
 
         explanation = (
@@ -264,16 +363,25 @@ def predict():
             "using reliable sources."
         )
 
-    # Final response
+    # New Google Fact Check integration
+    google_factchecks = search_google_factchecks(news_text)
+
     return jsonify({
+
         "status": "success",
+
         "prediction": label,
         "confidence": round(confidence, 2),
         "message": message,
+
         "verification_status": verification_status,
         "explanation": explanation,
+
         "influential_features": influential_features,
-        "suspicious_warnings": suspicious_warnings
+        "suspicious_warnings": suspicious_warnings,
+
+        "google_factchecks": google_factchecks
+
     })
 
 
@@ -282,6 +390,7 @@ def predict():
 # =========================================================
 
 if __name__ == "__main__":
+
     app.run(
         host="127.0.0.1",
         port=8000,

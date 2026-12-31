@@ -1,4 +1,32 @@
 
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+:root {
+  font-family: 'DM Sans', sans-serif;
+  color: #10194f;
+  background: #dce6ff;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+
+  --primary: #2858ed;
+  --primary-dark: #173dcc;
+  --purple: #7438f5;
+  --blue: #3188f5;
+  --navy: #10194f;
+  --text: #17204f;
+  --muted: #64708f;
+  --background: #edf1ff;
+  --surface: #ffffff;
+  --border: #e0e6f5;
+  --success: #16a981;
+  --danger: #e33e58;
+  --warning: #e6a23c;
+
+  --gradient: linear-gradient(110deg, #7737f5 0%, #245ff0 100%);
+  --shadow: 0 12px 30px rgba(44, 77, 170, 0.13);
+}
+
 * {
   box-sizing: border-box;
 }
@@ -6,15 +34,47 @@
 html {
   margin: 0;
   padding: 0;
+  scroll-behavior: smooth;
 }
 
 body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
+  background: linear-gradient(135deg, #b9ccff 0%, #e6eaff 48%, #b9caff 100%);
 }
 
 #root {
-  min-height: 100vh;
   width: 100%;
+  min-height: 100vh;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+button,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  cursor: pointer;
+}
+
+::selection {
+  color: white;
+  background: #315ff0;
+}
+
+img {
+  max-width: 100%;
 }
